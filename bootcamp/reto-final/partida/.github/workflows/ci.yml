@@ -1,0 +1,91 @@
+name: CI Auditoría
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+
+    env:
+      DATABASE_URL: postgres://reto:reto@127.0.0.1:5717/clientes
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: reto
+          POSTGRES_PASSWORD: reto
+          POSTGRES_DB: clientes
+        ports:
+          - "5717:5432"
+        options: >-
+          --health-cmd "pg_isready -U reto -d clientes"
+          --health-interval 2s
+          --health-retries 15
+
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v7.0.1
+
+      - name: Preparar pnpm
+        uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: bootcamp/reto-final/partida/api/package.json
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            bootcamp/reto-final/partida/api/pnpm-lock.yaml
+            bootcamp/reto-final/partida/front/pnpm-lock.yaml
+            bootcamp/reto-final/partida/e2e/pnpm-lock.yaml
+
+      - name: Instalar dependencias del backend
+        run: pnpm install --frozen-lockfile
+        working-directory: bootcamp/reto-final/partida/api
+
+      - name: Probar el backend
+        run: pnpm test
+        working-directory: bootcamp/reto-final/partida/api
+
+      - name: Instalar dependencias del frontend
+        run: pnpm install --frozen-lockfile
+        working-directory: bootcamp/reto-final/partida/front
+
+      - name: Probar el frontend
+        run: pnpm test
+        working-directory: bootcamp/reto-final/partida/front
+
+      - name: Instalar dependencias de E2E
+        run: pnpm install --frozen-lockfile
+        working-directory: bootcamp/reto-final/partida/e2e
+
+      - name: Arrancar el backend
+        run: pnpm start > api.log 2>&1 &
+        working-directory: bootcamp/reto-final/partida/api
+
+      - name: Instalar Chromium para Playwright
+        run: pnpm exec playwright install --with-deps chromium
+        working-directory: bootcamp/reto-final/partida/e2e
+
+      - name: Esperar al backend
+        run: curl --silent --fail --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8317/api/clientes
+
+      - name: Ejecutar pruebas E2E
+        run: pnpm test
+        working-directory: bootcamp/reto-final/partida/e2e
+
+      - name: Guardar reportes si algo falla
+        uses: actions/upload-artifact@v7.0.1
+        if: failure()
+        with:
+          name: reportes
+          path: |
+            bootcamp/reto-final/partida/e2e/playwright-report/
+            bootcamp/reto-final/partida/api/api.log
